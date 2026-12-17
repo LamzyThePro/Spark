@@ -2080,24 +2080,61 @@ function sendMsg(code,text){
 async function sendDbMsg(code,text){
  const ct=contacts[code];if(!ct||!ct.conversationId)return toast('Conversation is not ready yet.');
  text=String(text||'').trim().slice(0,MAX_TEXT);if(!text)return;
- await stopDbTyping(code);
  const currentUser=authUser||{};
- const temp={id:'tmp:'+uid(),me:1,senderName:'You',senderId:currentUser.id||'self',senderAvatar:currentUser.avatarData||null,text,ts:Date.now(),st:-1};
- addMsg(code,temp);
+ const replyId=replyTarget;
+ // 1) show the bubble instantly (no network wait before it appears)
+ const temp={id:'tmp:'+uid(),me:1,senderName:'You',senderId:currentUser.id||'self',senderAvatar:currentUser.avatarData||null,text,ts:Date.now(),st:0};
+ addMsg(code,temp);clearReply();
+ stopDbTyping(code).catch(()=>{});
+ const chat=()=>getChat(code);
+ // 2) turn the bubble into the saved message in place, with no remove/re-add flicker
+ const settle=(saved)=>{
+  if(!saved||saved.id==null)return false;
+  const newId=String(saved.id),arr=chat(),at=arr.indexOf(temp);
+  const ts=Number(saved.created_at||saved.createdAt||temp.ts);
+  const dupe=arr.find(x=>x!==temp&&String(x.id)===newId);
+  if(dupe){ // the background refresh already brought it in: drop our placeholder quietly
+   if(at>=0)arr.splice(at,1);idxs[code]=null;
+   if(active===code){const el=$('msgList').querySelector('[data-id="'+temp.id+'"]');if(el)el.remove();}
+   return true;
+  }
+  const oldId=temp.id;
+  temp.id=newId;temp.st=2;temp.ts=ts<1e12?ts*1000:ts;
+  if(saved.reply_body){temp.replyBody=saved.reply_body;temp.replySenderName=saved.reply_sender_username||'';}
+  if(idxs[code])idxs[code].add(newId);
+  if(active===code){const el=$('msgList').querySelector('[data-id="'+oldId+'"]');if(el){el.dataset.id=newId;updateTick(temp);}else renderMessages(false);}
+  touch('chat:'+code);schedule(1);
+  return true;
+ };
+ // 3) if the server answered with an error after saving, check whether the message actually went through
+ const alreadySaved=async()=>{
+  try{
+   const d=await api('/api/messages?conversationId='+encodeURIComponent(ct.conversationId));
+   const mine=String(currentUser.id||'');
+   const known=new Set(chat().filter(x=>x!==temp).map(x=>String(x.id)));
+   const rows=(d.messages||[]).filter(r=>String(r.sender_id||r.senderId)===mine&&String(r.body??r.text??'')===text&&!known.has(String(r.id)));
+   const row=rows[rows.length-1];
+   if(row){const rt=Number(row.created_at||0),rms=rt<1e12?rt*1000:rt;if(rms>=temp.ts-120000)return row;}
+  }catch(_){}
+  return null;
+ };
  try{
-  const data=await api('/api/messages/send',{method:'POST',body:JSON.stringify({conversationId:ct.conversationId,body:text,replyToMessageId:replyTarget})});
-  clearReply();
-  const saved=data&&data.message,arr=getChat(code),at=arr.findIndex(item=>item.id===temp.id);
-  if(at>=0)arr.splice(at,1);idxs[code]=null;
-  if(saved&&saved.id!=null){
-   const ts=Number(saved.created_at||Date.now());
-   addMsg(code,{id:String(saved.id),me:1,senderName:'You',senderId:currentUser.id||'self',senderAvatar:currentUser.avatarData||null,text:String(saved.body||text),ts:ts<1e12?ts*1000:ts,st:2,replyBody:saved.reply_body||'',replySenderName:saved.reply_sender_username||''});
-  }else{touch('chat:'+code);await loadDbMessages(code,true);}
-  if(active===code)renderMessages(false);schedule(1);
+  let data;
+  try{data=await api('/api/messages/send',{method:'POST',body:JSON.stringify({conversationId:ct.conversationId,body:text,replyToMessageId:replyId})});}
+  catch(e){
+   if(e&&e.status&&e.status<500)throw e; // real rejection (too long, rate limit, not a member…)
+   const row=await alreadySaved();
+   if(row&&settle(row))return;
+   throw e;
+  }
+  const saved=data&&data.message;
+  if(!settle(saved)){await loadDbMessages(code,true);}
  }catch(e){
-  const arr=getChat(code),at=arr.findIndex(item=>item.id===temp.id);
+  const arr=chat(),at=arr.indexOf(temp);
   if(at>=0)arr.splice(at,1);idxs[code]=null;touch('chat:'+code);
-  if(active===code)renderMessages(false);toast('Message not sent: '+e.message);
+  if(active===code){const el=$('msgList').querySelector('[data-id="'+temp.id+'"]');if(el)el.remove();else renderMessages(false);}
+  try{const inp=$('input');if(inp&&!inp.value)inp.value=text;}catch(_){}
+  toast('Message not sent: '+(e&&e.message||'try again'));
  }
 }
 function addMsg(code, m) {
