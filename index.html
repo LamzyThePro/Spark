@@ -1707,12 +1707,12 @@ function discardLocalGroup(code) {
   touch('contacts');
   if (active === code) closeChat();
 }
-async function loadDbMessages(code,quiet=false){
+async function loadDbMessages(code,quiet=false,force=false){
  const ct=contacts[code];if(!ct||!ct.backend||!ct.conversationId||dbMessageLoads.has(code))return;
  dbMessageLoads.add(code);
  try{
   const data=await api('/api/messages?conversationId='+encodeURIComponent(ct.conversationId));
-  const rows=Array.isArray(data.messages)?data.messages:[],arr=getChat(code);let uiChanged=false;
+  const rows=Array.isArray(data.messages)?data.messages:[],arr=getChat(code);let uiChanged=false,gotNew=false;
   if(ct._nts===undefined){let mx=0;for(const x of rows){const t0=Number(x.created_at||0);const t1=t0<1e12?t0*1000:t0;if(t1>mx)mx=t1;}ct._nts=mx;}
   for(const row of rows){
    const id=String(row.id),sender=row.sender_id||row.senderId,body=row.body??row.text??'';
@@ -1720,14 +1720,17 @@ async function loadDbMessages(code,quiet=false){
    const next={id,me:String(sender)===String(authUser&&authUser.id)?1:0,senderName:row.sender_username||'',senderId:String(sender||''),senderAvatar:row.sender_avatar||null,text:String(body),deleted:!!row.deleted_at,saved:!!row.is_saved,ts:ts<1e12?ts*1000:ts,st:2,replyBody:row.reply_body||'',replySenderName:row.reply_sender_username||'',edited:!!row.edited_at};
    const existing=arr.find(item=>String(item.id)===id);
    if(existing){if(Object.keys(next).some(key=>existing[key]!==next[key]))uiChanged=true;Object.assign(existing,next);continue;}
-   arr.push(next);if(idxs[code])idxs[code].add(id);
+   arr.push(next);gotNew=true;if(idxs[code])idxs[code].add(id);
    const viewing=active===code&&!document.hidden&&(!$('sparkAI')||$('sparkAI').hidden);if(!next.me&&!viewing)ct.unread=(ct.unread||0)+1;
    if(!next.me&&next.ts>(ct._nts||0)&&Date.now()-next.ts<120000){ct._nts=next.ts;try{notify(code,previewOf(next.text));}catch(e){}}else if(next.ts>(ct._nts||0))ct._nts=next.ts;
    ct.ts=next.ts;ct.last=previewOf(next.text).slice(0,80);ct.lastMe=next.me;if(active===code)appendMsgEl(next);
   }
   ct.hasOlderMessages=data.hasMore===true;
+  if(gotNew&&!(active===code&&!document.hidden))ct._needRead=true;
   let reactionsChanged=false;
-  try{
+  const rxDue=force||gotNew||uiChanged||!ct._rxAt||Date.now()-ct._rxAt>15000;
+  if(rxDue)try{
+   ct._rxAt=Date.now();
    const reactionData=await api('/api/messages/reactions?conversationId='+encodeURIComponent(ct.conversationId));
    const byMessage=new Map();for(const reaction of reactionData.reactions||[]){const id=String(reaction.message_id);if(!byMessage.has(id))byMessage.set(id,[]);byMessage.get(id).push(reaction);}
    for(const message of arr){const next=byMessage.get(String(message.id))||[];if(JSON.stringify(message.reactions||[])!==JSON.stringify(next))reactionsChanged=true;message.reactions=next;}
@@ -1738,7 +1741,7 @@ async function loadDbMessages(code,quiet=false){
   }
   if(active===code)$('more').hidden=!ct.hasOlderMessages;
   touch('chat:'+code);touch('contacts');
-  if(active===code&&!document.hidden&&(!$('sparkAI')||$('sparkAI').hidden)){await api('/api/messages/read',{method:'POST',body:JSON.stringify({conversationId:ct.conversationId})});ct.unread=0;touch('contacts');}
+  if(active===code&&!document.hidden&&(!$('sparkAI')||$('sparkAI').hidden)&&(gotNew||ct.unread>0||!ct._readOnce||ct._needRead)){ct._readOnce=true;ct._needRead=false;await api('/api/messages/read',{method:'POST',body:JSON.stringify({conversationId:ct.conversationId})});ct.unread=0;touch('contacts');}
   schedule(1);updateTitle();
  }catch(e){
   if(ct.isGroup&&['Group not found','Conversation not found'].includes(e.message)){discardLocalGroup(code);if(!quiet)toast('You no longer have access to this group.');}
@@ -2404,7 +2407,7 @@ function msgEl(m){
   action('↩','Reply',()=>setReply(m));
   action(m.saved?'★':'☆',m.saved?'Unsave':'Save',async()=>{try{await api('/api/messages/bookmark',{method:m.saved?'DELETE':'POST',body:JSON.stringify({messageId:Number(m.id)})});m.saved=!m.saved;renderMessages(true);}catch(e){toast(e.message);}});
   action('📌','Pin to chat',async()=>{try{await api('/api/messages/pin',{method:'POST',body:JSON.stringify({messageId:Number(m.id)})});toast('Pinned');refreshPins();}catch(e){toast(e.message||'Could not pin');}});
-  action('☺','React',()=>{const old=d.querySelector('.reaction-picker');if(old){old.remove();return;}const p=document.createElement('div');p.className='reaction-picker';for(const emoji of ['👍','❤️','😂','😮','😢','🎉']){const b=document.createElement('button');b.type='button';b.textContent=emoji;b.onclick=async()=>{p.remove();try{const mine=(m.reactions||[]).some(x=>x.user_id===authUser.id&&x.reaction===emoji);await api('/api/messages/reactions',{method:mine?'DELETE':'POST',body:JSON.stringify({messageId:Number(m.id),reaction:emoji})});await loadDbMessages(active,true);}catch(e){toast(e.message);}};p.appendChild(b);}d.appendChild(p);});
+  action('☺','React',()=>{const old=d.querySelector('.reaction-picker');if(old){old.remove();return;}const p=document.createElement('div');p.className='reaction-picker';for(const emoji of ['👍','❤️','😂','😮','😢','🎉']){const b=document.createElement('button');b.type='button';b.textContent=emoji;b.onclick=async()=>{p.remove();try{const mine=(m.reactions||[]).some(x=>x.user_id===authUser.id&&x.reaction===emoji);await api('/api/messages/reactions',{method:mine?'DELETE':'POST',body:JSON.stringify({messageId:Number(m.id),reaction:emoji})});await loadDbMessages(active,true,true);}catch(e){toast(e.message);}};p.appendChild(b);}d.appendChild(p);});
   if(m.me&&Date.now()-m.ts<=900000){
    if(!isSpecialMsg(m.text))action('✎','Edit',()=>{
     if(d.querySelector('.edit-box'))return;
@@ -2424,7 +2427,7 @@ function msgEl(m){
   }
   d.appendChild(tools);d.addEventListener('click',()=>{const was=d.classList.contains('open');document.querySelectorAll('.m.open').forEach(x=>x.classList.remove('open'));if(!was)d.classList.add('open');});
  }
- if(Array.isArray(m.reactions)&&m.reactions.length){const counts=new Map();for(const x of m.reactions)counts.set(x.reaction,(counts.get(x.reaction)||0)+1);const r=document.createElement('div');r.className='reaction-summary';for(const [emoji,count] of counts){const b=document.createElement('button');b.type='button';b.textContent=emoji+' '+count;b.onclick=async()=>{try{const mine=m.reactions.some(x=>x.user_id===authUser.id&&x.reaction===emoji);await api('/api/messages/reactions',{method:mine?'DELETE':'POST',body:JSON.stringify({messageId:Number(m.id),reaction:emoji})});await loadDbMessages(active,true);}catch(e){toast(e.message);}};r.appendChild(b);}d.appendChild(r);}
+ if(Array.isArray(m.reactions)&&m.reactions.length){const counts=new Map();for(const x of m.reactions)counts.set(x.reaction,(counts.get(x.reaction)||0)+1);const r=document.createElement('div');r.className='reaction-summary';for(const [emoji,count] of counts){const b=document.createElement('button');b.type='button';b.textContent=emoji+' '+count;b.onclick=async()=>{try{const mine=m.reactions.some(x=>x.user_id===authUser.id&&x.reaction===emoji);await api('/api/messages/reactions',{method:mine?'DELETE':'POST',body:JSON.stringify({messageId:Number(m.id),reaction:emoji})});await loadDbMessages(active,true,true);}catch(e){toast(e.message);}};r.appendChild(b);}d.appendChild(r);}
  return d;
 }
 function appendTo(parent, m) {
@@ -2460,7 +2463,7 @@ function openChat(code){
  if(!ct){toast('This chat is no longer in your chat list. Refresh Spark and try again.');return;}
  ct.name=String(ct.name||'Spark user');
  if(active!==code){clearReply();}
- active=code;ct.unread=0;touch('contacts');view.limit=PAGE;
+ active=code;ct.unread=0;ct._readOnce=false;touch('contacts');view.limit=PAGE;
  document.querySelectorAll('.rail-link').forEach(button=>button.classList.remove('active')); $('railChats').classList.add('active');
  $('sparkAI').hidden=true; $('empty').hidden=true;$('chat').hidden=false;$('app').classList.add('inchat');
  try{updateHeader();}
@@ -5431,7 +5434,7 @@ $("declineCall").addEventListener("click",()=>{if(incomingCall){const c=Object.v
 $("hangupCall").addEventListener("click",leaveAccountCall);
 $("muteCall").addEventListener("click",()=>{callMuted=!callMuted;if(localCallStream)localCallStream.getAudioTracks().forEach(t=>t.enabled=!callMuted);$("muteCall").textContent=callMuted?"Unmute mic":"Mute mic";});
 $("cameraCall").addEventListener("click",()=>{callCameraOff=!callCameraOff;if(localCallStream)localCallStream.getVideoTracks().forEach(t=>t.enabled=!callCameraOff);$("cameraCall").textContent=callCameraOff?"Camera on":"Camera off";});
-let _callTick=0;setInterval(()=>{_callTick++;if(document.hidden&&_callTick%2)return;pollIncomingCalls();},2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollIncomingCalls();});
+let _callTick=0;setInterval(()=>{_callTick++;if(document.hidden&&_callTick%2)return;pollIncomingCalls();},3000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollIncomingCalls();});
 
 /* ---------- start ---------- ---------- */
 const splash = document.getElementById('chattySplash');
