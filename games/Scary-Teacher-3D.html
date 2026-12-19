@@ -6,7 +6,7 @@
 <script>
 var __rb=null;
 window.PokiSDK={init:function(){return Promise.resolve()},setDebug:function(){},gameLoadingStart:function(){},gameLoadingFinished:function(){},gameplayStart:function(){},gameplayStop:function(){},happyTime:function(){},customEvent:function(){},logError:function(){},displayAd:function(){},destroyAd:function(){},isAdBlocked:function(){return false},getLanguage:function(){return "en"},getURLParam:function(){return ""},commercialBreak:function(){return Promise.resolve()},rewardedBreak:function(){return Promise.resolve(true)},shareableURL:function(){return Promise.reject()}};
-window.pokiReady=true;window.ev4l=function(s){(0,eval)(s)};window.d0cum3nt={URLPoki:String(location.href)};
+try{window.caches}catch(e){Object.defineProperty(window,'caches',{get:function(){return undefined},configurable:true})}try{window.indexedDB}catch(e){Object.defineProperty(window,'indexedDB',{get:function(){return undefined},configurable:true})}window.pokiReady=true;window.ev4l=function(s){(0,eval)(s)};window.d0cum3nt={URLPoki:String(location.href)};
 window.initPokiBridge=function(n){__rb=n;(function w(){if(window.unityGame)window.unityGame.SendMessage(n,"ready");else setTimeout(w,100)})()};
 window.commercialBreak=function(){PokiSDK.commercialBreak().then(function(){window.unityGame.SendMessage(__rb,"commercialBreakCompleted")})};
 window.rewardedBreak=function(){PokiSDK.rewardedBreak().then(function(r){window.unityGame.SendMessage(__rb,"rewardedBreakCompleted",r.toString())})};
@@ -132,7 +132,7 @@ fit();addEventListener('resize',fit);
 try{
  var inst=await createUnityInstance(canvas,{
   dataUrl:urls['B:data.unityweb'],frameworkUrl:urls['B:framework.js.unityweb'],codeUrl:urls['B:wasm.unityweb'],
-  streamingAssetsUrl:'StreamingAssets',companyName:'znk',productName:'Scary Teacher 3D',productVersion:'2.0',
+  streamingAssetsUrl:'https://spark.invalid/StreamingAssets',companyName:'znk',productName:'Scary Teacher 3D',productVersion:'2.0',
   cacheControl:function(){return 'no-store'},
   devicePixelRatio:Math.min(devicePixelRatio||1,2)
  },function(p){bar.style.width=(60+p*40)+'%'});
