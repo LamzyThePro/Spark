@@ -14,7 +14,7 @@ var d=Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype,'src');Object.
 var di=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');Object.defineProperty(HTMLImageElement.prototype,'src',{get:di.get,set:function(v){di.set.call(this,bad(v)?'data:,':v)},configurable:true,enumerable:true});
 var sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){if(n==='src'&&bad(v))v='data:,';return sa.call(this,n,v)}})();
 (function(){var L=[];function add(t){L.push(new Date().toLocaleTimeString()+' '+t);if(L.length>60)L.shift();if(box&&box.style.display!=='none')draw()}
-var box=null;function draw(){box.textContent=L.join('\n')}
+var box=null;function draw(){box.textContent=L.join('\n');box.scrollTop=box.scrollHeight}
 ['error','warn'].forEach(function(k){var o=console[k];console[k]=function(){try{add(k+': '+[].slice.call(arguments).map(function(a){return a&&a.message?a.message:String(a)}).join(' ').slice(0,300))}catch(e){}return o.apply(console,arguments)}});
 var ol=console.log;console.log=function(){try{var m=[].slice.call(arguments).join(' ');if(/firebase|login|auth|config/i.test(m)&&!/Firebase initialized/.test(m))add('log: '+m.slice(0,200))}catch(e){}return ol.apply(console,arguments)};
 addEventListener('error',function(e){add('JS error: '+e.message)});addEventListener('unhandledrejection',function(e){add('promise: '+(e.reason&&e.reason.message||e.reason))});
