@@ -41,7 +41,7 @@ var canvas=document.getElementById('c');
 function fit(){canvas.style.width=innerWidth+'px';canvas.style.height=innerHeight+'px'}fit();addEventListener('resize',fit);
 try{
  var inst=await createUnityInstance(canvas,{dataUrl:urls.data,frameworkUrl:urls.fw,codeUrl:urls.wasm,streamingAssetsUrl:'https://spark.invalid/StreamingAssets',companyName:'Kick the Buddy',productName:'Kick the Buddy',productVersion:'1.0',cacheControl:function(){return 'no-store'},devicePixelRatio:Math.min(devicePixelRatio||1,2)},function(p){bar.style.width=(40+p*60)+'%'});
- window.unityGame=inst;if(__rb)setTimeout(function(){inst.SendMessage(__rb,'ready')},100);document.getElementById('load').style.display='none';
+ window.unityGame=inst;setTimeout(function(){for(var k in urls){try{URL.revokeObjectURL(urls[k])}catch(e){}}urls=null},2000);addEventListener('pagehide',function(){try{inst.Quit()}catch(e){}});if(__rb)setTimeout(function(){inst.SendMessage(__rb,'ready')},100);document.getElementById('load').style.display='none';
 }catch(err){msg.textContent='Failed to start: '+err;console.error(err)}
 })();
 </script></body></html>
